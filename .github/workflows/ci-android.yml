@@ -21,7 +21,9 @@ jobs:
         with:
           distribution: zulu
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
       - name: Install Android build tools
         run: sdkmanager --channel=3 "platforms;android-37" "ndk;30.0.14904198" "cmake;3.22.1"
       - name: Build FOSS debug APK
