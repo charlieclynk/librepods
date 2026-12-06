@@ -167,7 +167,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         var conversationAwarenessPauseMusic: Boolean = false,
         var showPhoneBatteryInWidget: Boolean = true,
         var relativeConversationAwarenessVolume: Boolean = true,
-        var headGestures: Boolean = true,
+        var headGestures: Boolean = false,
         var disconnectWhenNotWearing: Boolean = false,
         var conversationAwarenessVolume: Int = 43,
         var qsClickBehavior: String = "cycle",
@@ -462,7 +462,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 if (!contains("loud_sound_reduction")) putBoolean("loud_sound_reduction", true)
                 if (!contains("long_press_off")) putBoolean("long_press_off", false)
                 if (!contains("volume_control")) putBoolean("volume_control", true)
-                if (!contains("head_gestures")) putBoolean("head_gestures", true)
+                putBoolean("head_gestures", false)
                 if (!contains("disconnect_when_not_wearing")) putBoolean(
                     "disconnect_when_not_wearing", false
                 )
@@ -692,6 +692,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 //                    }
 
                 } else if (intent?.action == AirPodsNotifications.AIRPODS_DISCONNECTED) {
+                    resetEarDetectionDebounce()
                     device = null
 //                    isConnectedLocally = false
                     popupShown = false
@@ -1230,21 +1231,75 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         }
     }
 
-    private fun processEarDetectionChange(earDetection: ByteArray) {
-        var inEar: Boolean
-        val inEarData = listOf(
-            earDetectionNotification.status[0] == 0x00.toByte(),
-            earDetectionNotification.status[1] == 0x00.toByte()
-        )
-        var justEnabledA2dp = false
-        earDetectionNotification.setStatus(earDetection)
-        if (config.earDetectionEnabled) {
-            val data = earDetection.copyOfRange(earDetection.size - 2, earDetection.size)
-            inEar = data[0] == 0x00.toByte() && data[1] == 0x00.toByte()
+    // Debounce removals, not insertions. Keep raw status separate from media decisions.
+    private val earDetectionHandler = Handler(Looper.getMainLooper())
+    private var confirmedEarState: List<Boolean>? = null
+    private var pendingEarState: List<Boolean>? = null
+    private var pendingEarChange: Runnable? = null
+    private val earRemovalDelayMs = 2000L
 
-            val newInEarData = listOf(
-                data[0] == 0x00.toByte(), data[1] == 0x00.toByte()
-            )
+    private fun cancelPendingEarChange() {
+        pendingEarChange?.let { earDetectionHandler.removeCallbacks(it) }
+        pendingEarChange = null
+        pendingEarState = null
+    }
+
+    private fun resetEarDetectionDebounce() {
+        cancelPendingEarChange()
+        confirmedEarState = null
+    }
+
+    private fun processEarDetectionChange(earDetection: ByteArray) {
+        if (earDetection.size < 2) return
+        val packet = earDetection.copyOf()
+        val sourceSocket = BluetoothConnectionManager.aacpSocket
+        earDetectionHandler.post {
+            if (sourceSocket == null || sourceSocket != BluetoothConnectionManager.aacpSocket ||
+                !sourceSocket.isConnected) return@post
+            val previous = confirmedEarState ?: earDetectionNotification.status.map {
+                it == 0x00.toByte()
+            }
+            earDetectionNotification.setStatus(packet)
+            val next = packet.takeLast(2).map { it == 0x00.toByte() }
+            confirmedEarState = previous
+            if (!config.earDetectionEnabled) {
+                cancelPendingEarChange()
+                confirmedEarState = next
+                return@post
+            }
+            val oldCount = previous.count { it }
+            val newCount = next.count { it }
+            if (newCount == oldCount) {
+                cancelPendingEarChange()
+                confirmedEarState = next
+            } else if (newCount > oldCount) {
+                cancelPendingEarChange()
+                confirmedEarState = next
+                applyConfirmedEarChange(previous, next)
+            } else if (pendingEarState?.count { it } != newCount) {
+                cancelPendingEarChange()
+                pendingEarState = next
+                val change = Runnable {
+                    val target = pendingEarState
+                    cancelPendingEarChange()
+                    if (target != null && config.earDetectionEnabled &&
+                        sourceSocket == BluetoothConnectionManager.aacpSocket &&
+                        sourceSocket.isConnected) {
+                        val old = confirmedEarState ?: previous
+                        confirmedEarState = target
+                        applyConfirmedEarChange(old, target)
+                    }
+                }
+                pendingEarChange = change
+                earDetectionHandler.postDelayed(change, earRemovalDelayMs)
+            }
+        }
+    }
+
+    private fun applyConfirmedEarChange(inEarData: List<Boolean>, newInEarData: List<Boolean>) {
+        val inEar = newInEarData.all { it }
+        var justEnabledA2dp = false
+        if (config.earDetectionEnabled) {
 
             if (inEarData.sorted() == listOf(false, false) && newInEarData.sorted() != listOf(
                     false, false
@@ -1366,7 +1421,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             relativeConversationAwarenessVolume = sharedPreferences.getBoolean(
                 "relative_conversation_awareness_volume", true
             ),
-            headGestures = sharedPreferences.getBoolean("head_gestures", true),
+            headGestures = false,
             disconnectWhenNotWearing = sharedPreferences.getBoolean(
                 "disconnect_when_not_wearing", false
             ),
@@ -1467,8 +1522,10 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         when (key) {
             "name" -> config.deviceName = preferences.getString(key, "AirPods") ?: "AirPods"
             "mac_address" -> macAddress = preferences.getString(key, "") ?: ""
-            "automatic_ear_detection" -> config.earDetectionEnabled =
-                preferences.getBoolean(key, true)
+            "automatic_ear_detection" -> {
+                config.earDetectionEnabled = preferences.getBoolean(key, true)
+                if (!config.earDetectionEnabled) earDetectionHandler.post { resetEarDetectionDebounce() }
+            }
 
             "conversation_awareness_pause_music" -> config.conversationAwarenessPauseMusic =
                 preferences.getBoolean(key, false)
@@ -1482,7 +1539,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             "relative_conversation_awareness_volume" -> config.relativeConversationAwarenessVolume =
                 preferences.getBoolean(key, true)
 
-            "head_gestures" -> config.headGestures = preferences.getBoolean(key, true)
+            "head_gestures" -> config.headGestures = false
             "disconnect_when_not_wearing" -> config.disconnectWhenNotWearing =
                 preferences.getBoolean(key, false)
 
@@ -1598,6 +1655,8 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     private fun logPacket(packet: ByteArray, @Suppress("SameParameterValue") source: String) {
+        // Keep diagnostic logging opt-in to avoid repeated disk writes during normal use.
+        if (!sharedPreferences.getBoolean("enable_packet_logging", false)) return
         val packetHex = packet.joinToString(" ") { "%02X".format(it) }
         val logEntry = "$source: $packetHex"
 
@@ -1897,6 +1956,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         val appWidgetManager = AppWidgetManager.getInstance(this)
         val componentName = ComponentName(this, BatteryWidget::class.java)
         val widgetIds = appWidgetManager.getAppWidgetIds(componentName)
+        if (widgetIds.isEmpty()) return
 
         val remoteViews = RemoteViews(packageName, R.layout.battery_widget).also { it ->
             val openActivityIntent = PendingIntent.getActivity(
@@ -1984,6 +2044,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         val appWidgetManager = AppWidgetManager.getInstance(this)
         val componentName = ComponentName(this, NoiseControlWidget::class.java)
         val widgetIds = appWidgetManager.getAppWidgetIds(componentName)
+        if (widgetIds.isEmpty()) return
         val remoteViews = RemoteViews(packageName, R.layout.listening_mode_widget).also { it ->
             val ancStatus = ancNotification.status
             val allowOffModeValue =
@@ -2124,6 +2185,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun testHeadGestures(): Boolean {
+        if (!config.headGestures) return false
         return suspendCancellableCoroutine { continuation ->
             gestureDetector?.startDetection(doNotStop = true) { accepted ->
                 if (continuation.isActive) {
@@ -2752,13 +2814,15 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     aacpManager.sendSomePacketIDontKnowWhatItIs()
                     delay(200)
                     aacpManager.sendRequestProximityKeys((AACPManager.Companion.ProximityKeyType.IRK.value + AACPManager.Companion.ProximityKeyType.ENC_KEY.value).toByte())
-                    if (!handleIncomingCallOnceConnected) startHeadTracking() else handleIncomingCall()
+                    if (config.headGestures) {
+                        if (!handleIncomingCallOnceConnected) startHeadTracking() else handleIncomingCall()
+                    }
                     Handler(Looper.getMainLooper()).postDelayed({
                         aacpManager.sendPacket(aacpManager.createHandshakePacket())
                         aacpManager.sendSetFeatureFlagsPacket()
                         aacpManager.sendNotificationRequest()
                         aacpManager.sendRequestProximityKeys(AACPManager.Companion.ProximityKeyType.IRK.value)
-                        if (!handleIncomingCallOnceConnected) stopHeadTracking()
+                        if (isHeadTrackingActive && !handleIncomingCallOnceConnected) stopHeadTracking()
                     }, 5000)
 
                     sendBroadcast(
@@ -3102,6 +3166,8 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     @SuppressLint("MissingPermission")
     override fun onDestroy() {
+        earDetectionHandler.removeCallbacksAndMessages(null)
+        resetEarDetectionDebounce()
         clearPacketLogs()
         Log.d(TAG, "Service stopped is being destroyed for some reason!")
 
@@ -3143,6 +3209,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     var isHeadTrackingActive = false
 
     fun startHeadTracking() {
+        if (!config.headGestures) return
         isHeadTrackingActive = true
         val useAlternatePackets =
             sharedPreferences.getBoolean("use_alternate_head_tracking_packets", true)
