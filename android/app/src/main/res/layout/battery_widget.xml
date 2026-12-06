@@ -26,8 +26,8 @@
             android:id="@+id/phone_battery_widget_container"
             android:orientation="vertical">
             <FrameLayout
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_margin="0dp"
                 android:padding="2dp"
                 android:layout_gravity="center">
@@ -60,8 +60,8 @@
                     android:tint="@color/white"
                     tools:ignore="HardcodedText" />
                 <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:src="@drawable/smartphone"
                     android:tint="@color/white"
                     android:layout_gravity="center"
@@ -72,7 +72,7 @@
                 android:id="@+id/phone_battery_widget"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textColor="@color/white"
                 android:fontFamily="@font/sf_pro"
                 android:gravity="center"
@@ -88,8 +88,8 @@
             android:gravity="center"
             android:orientation="vertical">
             <FrameLayout
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_margin="0dp"
                 android:padding="2dp"
                 android:layout_gravity="center">
@@ -122,8 +122,8 @@
                     android:tint="@color/white"
                     tools:ignore="HardcodedText" />
                 <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:src="@drawable/airpods_pro_left_notification"
                     android:tint="@color/white"
                     android:layout_gravity="center"
@@ -134,7 +134,7 @@
                 android:id="@+id/left_battery_widget"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textColor="@color/white"
                 android:fontFamily="@font/sf_pro"
                 android:gravity="center"
@@ -150,8 +150,8 @@
             android:gravity="center"
             android:orientation="vertical">
             <FrameLayout
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_margin="0dp"
                 android:padding="2dp"
                 android:layout_gravity="center">
@@ -183,8 +183,8 @@
                     android:tint="@color/white"
                     tools:ignore="HardcodedText" />
                 <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:importantForAccessibility="no"
                     android:src="@drawable/airpods_pro_right_notification"
                     android:tint="@color/white"
@@ -195,7 +195,7 @@
                 android:id="@+id/right_battery_widget"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textFontWeight="300"
                 android:textColor="@color/white"
                 android:fontFamily="@font/sf_pro"
@@ -211,8 +211,8 @@
             android:gravity="center"
             android:orientation="vertical">
             <FrameLayout
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_margin="0dp"
                 android:padding="2dp"
                 android:layout_gravity="center">
@@ -244,8 +244,8 @@
                     android:tint="@color/white"
                     tools:ignore="HardcodedText" />
                 <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:importantForAccessibility="no"
                     android:src="@drawable/airpods_pro_case_notification"
                     android:tint="@color/white"
@@ -256,7 +256,7 @@
                 android:id="@+id/case_battery_widget"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textColor="@color/white"
                 android:gravity="center"
                 android:fontFamily="@font/sf_pro"
