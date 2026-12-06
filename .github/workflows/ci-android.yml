@@ -11,6 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,7 +23,7 @@ jobs:
           java-version: 21
       - uses: android-actions/setup-android@v3
       - name: Install Android build tools
-        run: sdkmanager "platforms;android-37" "ndk;30.0.14904198" "cmake;3.22.1"
+        run: sdkmanager --channel=3 "platforms;android-37" "ndk;30.0.14904198" "cmake;3.22.1"
       - name: Build FOSS debug APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleFossDebug --no-daemon
