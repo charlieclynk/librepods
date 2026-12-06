@@ -289,4 +289,27 @@
     <string name="eq_low">Low</string>
     <string name="eq_mid">Mid</string>
     <string name="eq_high">High</string>
+    <string name="ear_removal_delay">Pause delay</string>
+    <string name="ear_insertion_delay">Resume delay</string>
+    <string name="ear_pause_on_single_removal">Pause when one earbud is removed</string>
+    <string name="ear_pause_on_single_removal_description">When off, playback pauses only after both earbuds are removed.</string>
+    <string name="ear_delay_immediate">Immediately</string>
+    <plurals name="ear_delay_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="spatial_audio_android">Spatial audio</string>
+    <string name="spatial_audio_android_on">On for supported media</string>
+    <string name="spatial_audio_android_off">Off · open Android sound settings</string>
+    <string name="airpods_controls_widget">AirPods controls</string>
+    <string name="airpods_controls_widget_description">Battery and listening modes in one widget.</string>
+    <string name="widget_battery_left">Left AirPod</string>
+    <string name="widget_battery_right">Right AirPod</string>
+    <string name="widget_battery_phone">Phone</string>
+    <string name="widget_battery_unknown" translatable="false">—</string>
+    <string name="widget_battery_unavailable">%1$s battery unavailable</string>
+    <string name="widget_battery_level">%1$s · %2$s</string>
+    <string name="widget_battery_charging">%1$s · %2$s · charging</string>
+    <string name="widget_mode_selected">%1$s · selected</string>
+    <string name="widget_mode_disconnected">%1$s · AirPods disconnected</string>
 </resources>

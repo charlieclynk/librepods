@@ -93,8 +93,10 @@ class AirPodsNotifications {
 
         var status: List<Byte> = listOf(0x01, 0x01)
 
-        fun setStatus(data: ByteArray) {
-            status = listOf(data[6], data[7])
+        fun setStatus(primary: Byte, secondary: Byte): Boolean {
+            if (status[0] == primary && status[1] == secondary) return false
+            status = listOf(primary, secondary)
+            return true
         }
 
         fun isEarDetectionData(data: ByteArray): Boolean {
@@ -154,73 +156,69 @@ class AirPodsNotifications {
     }
 
     class BatteryNotification {
-        private var first: Battery = Battery(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED)
-        private var second: Battery = Battery(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED)
-        private var case: Battery = Battery(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED)
+        @Volatile
+        private var batteries = emptyBatteries()
 
-        fun isBatteryData(data: ByteArray): Boolean {
-            if (data.joinToString("") { "%02x".format(it) }.startsWith("040004000400")) {
-                Log.d("BatteryNotification", "Battery data starts with 040004000400. Most likely is a battery packet.")
-            } else {
-                return false
-            }
-            if (data.size != 22) {
-                Log.d("BatteryNotification", "Battery data size is not 22, probably being used with Airpods with fewer or more battery count.")
-                return false
-            }
-            Log.d("BatteryNotification", data.joinToString("") { "%02x".format(it) }.startsWith("040004000400").toString())
-            return data.joinToString("") { "%02x".format(it) }.startsWith("040004000400")
+        private fun emptyBatteries() = listOf(
+            Battery(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
+            Battery(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
+            Battery(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
+        )
+
+        @Synchronized
+        fun clear() {
+            batteries = emptyBatteries()
         }
 
+        @Synchronized
         fun setBatteryDirect(
-            leftLevel: Int,
+            leftLevel: Int?,
             leftCharging: Boolean,
-            rightLevel: Int,
+            rightLevel: Int?,
             rightCharging: Boolean,
-            caseLevel: Int,
+            caseLevel: Int?,
             caseCharging: Boolean
-        ) {
-            first = Battery(BatteryComponent.LEFT, leftLevel, if (leftCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING)
-            second = Battery(BatteryComponent.RIGHT, rightLevel, if (rightCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING)
-            case = Battery(BatteryComponent.CASE, caseLevel, if (caseCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING)
-        }
+        ): Boolean = update(listOf(
+            advertisedBattery(BatteryComponent.LEFT, leftLevel, leftCharging),
+            advertisedBattery(BatteryComponent.RIGHT, rightLevel, rightCharging),
+            advertisedBattery(BatteryComponent.CASE, caseLevel, caseCharging)
+        ))
 
-        fun setBattery(data: ByteArray) {
-            if (data.size != 22) {
-                return
+        private fun advertisedBattery(component: Int, level: Int?, charging: Boolean): Battery {
+            val status = when {
+                level == null || level !in 0..100 -> BatteryStatus.DISCONNECTED
+                charging -> BatteryStatus.CHARGING
+                else -> BatteryStatus.NOT_CHARGING
             }
-//            first = if (data[10].toInt() == BatteryStatus.DISCONNECTED) {
-//                Battery(first.component, first.level, data[10].toInt())
-//            } else {
-//                Battery(data[7].toInt(), data[9].toInt(), data[10].toInt())
-//            }
-//            second = if (data[15].toInt() == BatteryStatus.DISCONNECTED) {
-//                Battery(second.component, second.level, data[15].toInt())
-//            } else {
-//                Battery(data[12].toInt(), data[14].toInt(), data[15].toInt())
-//            }
-//            case = if (data[20].toInt() == BatteryStatus.DISCONNECTED && case.status != BatteryStatus.DISCONNECTED) {
-//                Battery(case.component, case.level, data[20].toInt())
-//            } else {
-//                Battery(data[17].toInt(), data[19].toInt(), data[20].toInt())
-//            }
-//            sometimes it shows battery as -1%, just skip all that and set it normally
-            first = Battery(
-                data[7].toInt(), data[9].toInt(), data[10].toInt()
-            )
-            second = Battery(
-                data[12].toInt(), data[14].toInt(), data[15].toInt()
-            )
-            case = Battery(
-                data[17].toInt(), data[19].toInt(), data[20].toInt()
-            )
+            return Battery(component, level?.takeIf { it in 0..100 } ?: 0, status)
         }
 
-        fun getBattery(): List<Battery> {
-            val left = if (first.component == BatteryComponent.LEFT) first else second
-            val right = if (first.component == BatteryComponent.LEFT) second else first
-            return listOf(left, right, case)
+        @Synchronized
+        fun setBattery(data: ByteArray): Boolean {
+            val count = data.getOrNull(6)?.toInt() ?: return false
+            if (count <= 0 || data.size < 7 + count * 5) return false
+            val byComponent = (0 until count).associate { index ->
+                val offset = 7 + index * 5
+                val component = data[offset].toInt()
+                val level = data[offset + 2].toInt()
+                val status = data[offset + 3].toInt()
+                component to if (level in 0..100 && status != BatteryStatus.DISCONNECTED) {
+                    Battery(component, level, status)
+                } else {
+                    Battery(component, 0, BatteryStatus.DISCONNECTED)
+                }
+            }
+            val next = emptyBatteries().map { byComponent[it.component] ?: it }
+            return update(next)
         }
+
+        private fun update(next: List<Battery>): Boolean {
+            if (batteries == next) return false
+            batteries = next
+            return true
+        }
+
+        fun getBattery(): List<Battery> = batteries
     }
 
     class ConversationAwarenessNotification {
@@ -243,23 +241,4 @@ class AirPodsNotifications {
             status = data[9]
         }
     }
-}
-
-fun isHeadTrackingData(data: ByteArray): Boolean {
-    if (data.size <= 60) return false
-
-    val prefixPattern = byteArrayOf(
-        0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00,
-        0x10, 0x00
-    )
-
-    for (i in prefixPattern.indices) {
-        if (data[i] != prefixPattern[i]) return false
-    }
-
-    if (data[10] != 0x44.toByte() && data[10] != 0x45.toByte()) return false
-
-    if (data[11] != 0x00.toByte()) return false
-
-    return true
 }

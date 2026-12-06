@@ -2,7 +2,12 @@
 <resources>
     <color name="popup_background">#1C1B1E</color>
     <color name="popup_text">@color/white</color>
-    <color name="widget_background">#1C1B1E</color>
-    <color name="widget_text">@color/white</color>
     <color name="colorBackground">#0B0B0B</color>
+    <color name="widget_background">#101012</color>
+    <color name="widget_text">#F6F6F8</color>
+    <color name="widget_border">#29292D</color>
+    <color name="widget_control_background">#1A1A1E</color>
+    <color name="widget_selected_background">#333338</color>
+    <color name="widget_selected_border">#64646D</color>
+    <color name="widget_charging">#99DBAB</color>
 </resources>

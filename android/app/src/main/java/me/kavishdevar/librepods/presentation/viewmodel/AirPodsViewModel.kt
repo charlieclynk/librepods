@@ -32,6 +32,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -43,6 +44,7 @@ import me.kavishdevar.librepods.bluetooth.AACPManager.Companion.ControlCommandId
 import me.kavishdevar.librepods.bluetooth.ATTCCCDHandles
 import me.kavishdevar.librepods.bluetooth.ATTHandles
 import me.kavishdevar.librepods.bluetooth.BluetoothConnectionManager
+import me.kavishdevar.librepods.data.EarDetectionSettings
 import me.kavishdevar.librepods.data.AirPodsInstance
 import me.kavishdevar.librepods.data.AirPodsModels
 import me.kavishdevar.librepods.data.AirPodsNotifications
@@ -78,12 +80,13 @@ data class AirPodsUiState(
     val version2: String = "",
     val version3: String = "",
 
-    val headTrackingActive: Boolean = false,
-    val headGesturesEnabled: Boolean = true,
 
     val eqData: FloatArray = floatArrayOf(),
 
     val automaticEarDetectionEnabled: Boolean = true,
+    val earRemovalDelaySeconds: Int = EarDetectionSettings.DEFAULT_DELAY_SECONDS,
+    val earInsertionDelaySeconds: Int = EarDetectionSettings.DEFAULT_DELAY_SECONDS,
+    val pauseOnSingleRemoval: Boolean = false,
     val automaticConnectionEnabled: Boolean = true,
 
     val leftAction: StemAction = StemAction.CYCLE_NOISE_CONTROL_MODES,
@@ -144,8 +147,6 @@ val demoState = AirPodsUiState(
     version2 = demoInstance.version2?: "",
     version3 = demoInstance.version3?: "",
 
-    headTrackingActive = true,
-    headGesturesEnabled = true,
 
     automaticEarDetectionEnabled = true,
     automaticConnectionEnabled = true,
@@ -198,6 +199,8 @@ class AirPodsViewModel(
         private set
 
     fun init(service: AirPodsService, controlRepo: ControlCommandRepository, sharedPreferences: SharedPreferences, appContext: Context) {
+        if (isReady && this.service === service) return
+        detachService()
         this.service = service
         this.controlRepo = controlRepo
         this.sharedPreferences = sharedPreferences
@@ -229,7 +232,9 @@ class AirPodsViewModel(
 
     private val xposedRemotePref = XposedRemotePrefProvider.create()
 
-    private lateinit var broadcastReceiver: BroadcastReceiver
+    private var broadcastReceiver: BroadcastReceiver? = null
+    private var preferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var billingJob: Job? = null
 
 //    private val _cameraAction = MutableStateFlow(
 //        sharedPreferences.getString("camera_action", null)
@@ -268,11 +273,23 @@ class AirPodsViewModel(
     }
 
     override fun onCleared() {
-        listeners.forEach { (id, listener) ->
-            controlRepo.remove(id, listener)
-        }
+        detachService()
+        super.onCleared()
+    }
+
+    fun detachService() {
+        isReady = false
+        if (!::service.isInitialized) return
+        listeners.forEach { (id, listener) -> controlRepo.remove(id, listener) }
+        listeners.clear()
         service.aacpManager.customEqCallback = null
-        appContext.unregisterReceiver(broadcastReceiver)
+        service.attManager.setOnNotificationReceived(null)
+        broadcastReceiver?.let(appContext::unregisterReceiver)
+        broadcastReceiver = null
+        preferenceListener?.let(sharedPreferences::unregisterOnSharedPreferenceChangeListener)
+        preferenceListener = null
+        billingJob?.cancel()
+        billingJob = null
     }
 
     private fun loadName() {
@@ -282,7 +299,7 @@ class AirPodsViewModel(
 
     private fun observeBilling() {
         if (isDemoMode) return
-        viewModelScope.launch {
+        billingJob = viewModelScope.launch {
             BillingManager.provider.isPremium.collect { premium ->
                 if (premium) {
                     sharedPreferences.edit {
@@ -296,7 +313,6 @@ class AirPodsViewModel(
                             ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG,
                             false
                         )
-                        setHeadGesturesEnabled(false)
                         _uiState.update { it.copy(isPremium = false) }
                     }
                 }
@@ -309,22 +325,25 @@ class AirPodsViewModel(
             when (key) {
                 "name" -> loadName()
                 "off_listening_mode", "automatic_ear_detection", "automatic_connection_ctrl_cmd",
-                "head_gestures", "left_long_press_action", "right_long_press_action",
+                EarDetectionSettings.REMOVAL_DELAY, EarDetectionSettings.INSERTION_DELAY,
+                EarDetectionSettings.PAUSE_ON_SINGLE_REMOVAL, "left_long_press_action", "right_long_press_action",
                 "dynamic_end_of_charge", "foss_upgraded", "premium_expiry_time" -> loadSharedPreferences()
             }
         }
+        preferenceListener = listener
         sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
     }
 
     private fun observeBroadcasts() {
-        broadcastReceiver = object : BroadcastReceiver() {
+        val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val action = intent?.action ?: return
                 if (!isDemoMode) when (action) {
-                    AirPodsNotifications.AIRPODS_L2CAP_CONNECTED -> {
+                    AirPodsNotifications.AIRPODS_CONNECTED -> {
                         _uiState.update {
                             it.copy(isLocallyConnected = true)
                         }
+                        loadInstance()
                     }
 
                     AirPodsNotifications.AIRPODS_DISCONNECTED -> {
@@ -362,9 +381,8 @@ class AirPodsViewModel(
             addAction(AirPodsNotifications.AIRPODS_INFORMATION_UPDATED)
         }
 
-        appContext.registerReceiver(
-            broadcastReceiver, filter, Context.RECEIVER_NOT_EXPORTED
-        )
+        appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        broadcastReceiver = receiver
     }
 
     fun setControlCommandValue(
@@ -406,7 +424,7 @@ class AirPodsViewModel(
 
                 if (identifier == ControlCommandIdentifiers.DYNAMIC_END_OF_CHARGE) {
                     state.copy(
-                        dynamicEndOfCharge = value[0] == 0x01.toByte(),
+                        dynamicEndOfCharge = value.firstOrNull() == 0x01.toByte(),
                         controlStates = state.controlStates + (identifier to value)
                     )
                 } else {
@@ -478,7 +496,6 @@ class AirPodsViewModel(
             sharedPreferences.getBoolean("automatic_ear_detection", true)
         val automaticConnectionEnabled =
             sharedPreferences.getBoolean("automatic_connection_ctrl_cmd", true)
-        val headGesturesEnabled = sharedPreferences.getBoolean("head_gestures", true)
         val leftAction = StemAction.valueOf(
             sharedPreferences.getString(
                 "left_long_press_action",
@@ -500,8 +517,16 @@ class AirPodsViewModel(
             it.copy(
                 offListeningMode = offListeningModeEnabled,
                 automaticEarDetectionEnabled = automaticEarDetectionEnabled,
+                earRemovalDelaySeconds = sharedPreferences.getInt(
+                    EarDetectionSettings.REMOVAL_DELAY, EarDetectionSettings.DEFAULT_DELAY_SECONDS
+                ).coerceIn(EarDetectionSettings.delayRange),
+                earInsertionDelaySeconds = sharedPreferences.getInt(
+                    EarDetectionSettings.INSERTION_DELAY, EarDetectionSettings.DEFAULT_DELAY_SECONDS
+                ).coerceIn(EarDetectionSettings.delayRange),
+                pauseOnSingleRemoval = sharedPreferences.getBoolean(
+                    EarDetectionSettings.PAUSE_ON_SINGLE_REMOVAL, false
+                ),
                 automaticConnectionEnabled = automaticConnectionEnabled,
-                headGesturesEnabled = headGesturesEnabled,
                 leftAction = leftAction,
                 rightAction = rightAction,
                 vendorIdHook = vendorIdHook,
@@ -568,13 +593,6 @@ class AirPodsViewModel(
         }
     }
 
-    fun setHeadGesturesEnabled(enabled: Boolean) {
-        sharedPreferences.edit { putBoolean("head_gestures", enabled) }
-        _uiState.update {
-            it.copy(headGesturesEnabled = enabled)
-        }
-    }
-
     fun setDynamicEndOfCharge(enabled: Boolean) {
         service.aacpManager.sendControlCommand(ControlCommandIdentifiers.DYNAMIC_END_OF_CHARGE.value, enabled)
         sharedPreferences.edit { putBoolean("dynamic_end_of_charge", enabled) }
@@ -630,21 +648,11 @@ class AirPodsViewModel(
         service.setName(name)
     }
 
-    fun startHeadTracking() {
-        service.startHeadTracking()
-        _uiState.update { it.copy(headTrackingActive = true) }
-    }
-
-    fun stopHeadTracking() {
-        service.stopHeadTracking()
-        _uiState.update { it.copy(headTrackingActive = false) }
-    }
-
     fun setATTCharacteristicValue(handle: ATTHandles, value: ByteArray) {
         when (handle) {
             // ideally should be using a different viewmodel for ATT based things because there are a lot of values, and I am not going to add all to this state, but there's loudsoundreduction.
             ATTHandles.LOUD_SOUND_REDUCTION -> {
-                _uiState.value = _uiState.value.copy(loudSoundReductionEnabled = value[0].toInt() == 0x01)
+                _uiState.value = _uiState.value.copy(loudSoundReductionEnabled = value.firstOrNull() == 0x01.toByte())
             }
             ATTHandles.HEARING_AID -> {
                 _uiState.value = _uiState.value.copy(hearingAidData = value)
@@ -663,18 +671,19 @@ class AirPodsViewModel(
     }
 
     fun loadATT() {
-        val loudSoundReduction = service.attManager.getCharacteristic(ATTHandles.LOUD_SOUND_REDUCTION) ?: byteArrayOf()
-        val loudSoundReductionEnabled = if (loudSoundReduction.isNotEmpty()) {
-            loudSoundReduction[0].toInt() == 1
-        } else false
-        val hearingAidData = service.attManager.getCharacteristic(ATTHandles.HEARING_AID) ?: byteArrayOf()
-        val transparencyData = service.attManager.getCharacteristic(ATTHandles.TRANSPARENCY) ?: byteArrayOf()
-        _uiState.update {
-            it.copy(
-                loudSoundReductionEnabled = loudSoundReductionEnabled,
-                transparencyData = transparencyData,
-                hearingAidData = hearingAidData
-            )
+        val manager = service.attManager
+        viewModelScope.launch(Dispatchers.IO) {
+            val reduction = manager.getCharacteristic(ATTHandles.LOUD_SOUND_REDUCTION)
+            val hearing = manager.getCharacteristic(ATTHandles.HEARING_AID) ?: byteArrayOf()
+            val transparency = manager.getCharacteristic(ATTHandles.TRANSPARENCY) ?: byteArrayOf()
+            if (manager !== service.attManager) return@launch
+            _uiState.update {
+                it.copy(
+                    loudSoundReductionEnabled = reduction?.firstOrNull() == 1.toByte(),
+                    transparencyData = transparency,
+                    hearingAidData = hearing
+                )
+            }
         }
     }
 
@@ -715,6 +724,21 @@ class AirPodsViewModel(
                 automaticEarDetectionEnabled = enabled
             )
         }
+    }
+
+    fun setEarRemovalDelay(seconds: Int) {
+        sharedPreferences.edit { putInt(EarDetectionSettings.REMOVAL_DELAY, seconds) }
+        _uiState.update { it.copy(earRemovalDelaySeconds = seconds) }
+    }
+
+    fun setEarInsertionDelay(seconds: Int) {
+        sharedPreferences.edit { putInt(EarDetectionSettings.INSERTION_DELAY, seconds) }
+        _uiState.update { it.copy(earInsertionDelaySeconds = seconds) }
+    }
+
+    fun setPauseOnSingleRemoval(enabled: Boolean) {
+        sharedPreferences.edit { putBoolean(EarDetectionSettings.PAUSE_ON_SINGLE_REMOVAL, enabled) }
+        _uiState.update { it.copy(pauseOnSingleRemoval = enabled) }
     }
 
     fun setAutomaticConnectionEnabled(enabled: Boolean) {

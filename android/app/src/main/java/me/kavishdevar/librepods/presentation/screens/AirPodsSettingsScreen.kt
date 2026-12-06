@@ -110,6 +110,7 @@ import me.kavishdevar.librepods.presentation.components.AudioSettings
 import me.kavishdevar.librepods.presentation.components.BatteryView
 import me.kavishdevar.librepods.presentation.components.CallControlSettings
 import me.kavishdevar.librepods.presentation.components.ConnectionSettings
+import me.kavishdevar.librepods.presentation.components.SpatialAudioSetting
 import me.kavishdevar.librepods.presentation.components.HearingHealthSettings
 import me.kavishdevar.librepods.presentation.components.MaterialButtonStyle
 import me.kavishdevar.librepods.presentation.components.NoiseControlSettings
@@ -139,7 +140,6 @@ fun AirPodsSettingsRoute(
     navigateToPurchase: () -> Unit,
     navigateToAdaptiveStrength: () -> Unit,
     navigateToEqualizer: () -> Unit,
-    navigateToHeadTracking: () -> Unit,
     navigateToAccessibility: () -> Unit,
     navigateToVersion: () -> Unit,
     navigateToTroubleshooting: () -> Unit,
@@ -171,6 +171,9 @@ fun AirPodsSettingsRoute(
             setATTCharacteristicValue = viewModel::setATTCharacteristicValue,
 
             onAutomaticEarDetectionChanged = viewModel::setAutomaticEarDetectionEnabled,
+            onEarRemovalDelayChanged = viewModel::setEarRemovalDelay,
+            onEarInsertionDelayChanged = viewModel::setEarInsertionDelay,
+            onPauseOnSingleRemovalChanged = viewModel::setPauseOnSingleRemoval,
             onAutomaticConnectionChanged = viewModel::setAutomaticConnectionEnabled,
             setDynamicEndOfCharge = viewModel::setDynamicEndOfCharge,
             setOffListeningMode = viewModel::setOffListeningMode,
@@ -184,7 +187,6 @@ fun AirPodsSettingsRoute(
             navigateToPurchase = navigateToPurchase,
             navigateToAdaptiveStrength = navigateToAdaptiveStrength,
             navigateToEqualizer = navigateToEqualizer,
-            navigateToHeadTracking = navigateToHeadTracking,
             navigateToAccessibility = navigateToAccessibility,
             navigateToVersion = navigateToVersion,
             navigateToTroubleshooting = navigateToTroubleshooting,
@@ -213,6 +215,9 @@ fun AirPodsSettingsScreen(
         setATTCharacteristicValue: (ATTHandles, ByteArray) -> Unit,
 
         onAutomaticEarDetectionChanged: (Boolean) -> Unit,
+        onEarRemovalDelayChanged: (Int) -> Unit = {},
+        onEarInsertionDelayChanged: (Int) -> Unit = {},
+        onPauseOnSingleRemovalChanged: (Boolean) -> Unit = {},
         onAutomaticConnectionChanged: (Boolean) -> Unit,
         setDynamicEndOfCharge: (Boolean) -> Unit,
         setOffListeningMode: (Boolean) -> Unit,
@@ -226,7 +231,6 @@ fun AirPodsSettingsScreen(
         navigateToPurchase: () -> Unit,
         navigateToAdaptiveStrength: () -> Unit,
         navigateToEqualizer: () -> Unit,
-        navigateToHeadTracking: () -> Unit,
         navigateToAccessibility: () -> Unit,
         navigateToVersion: () -> Unit,
         navigateToTroubleshooting: () -> Unit,
@@ -494,9 +498,19 @@ fun AirPodsSettingsScreen(
                 ConnectionSettings(
                     automaticEarDetectionEnabled = state.automaticEarDetectionEnabled,
                     onAutomaticEarDetectionChanged = onAutomaticEarDetectionChanged,
+                    removalDelay = state.earRemovalDelaySeconds,
+                    insertionDelay = state.earInsertionDelaySeconds,
+                    pauseOnSingleRemoval = state.pauseOnSingleRemoval,
+                    onRemovalDelayChanged = onEarRemovalDelayChanged,
+                    onInsertionDelayChanged = onEarInsertionDelayChanged,
+                    onPauseOnSingleRemovalChanged = onPauseOnSingleRemovalChanged,
                     automaticConnectionEnabled = state.automaticConnectionEnabled,
                     onAutomaticConnectionChanged = onAutomaticConnectionChanged
                 )
+            }
+
+            if (state.isLocallyConnected) {
+                item(key = "spatial_audio") { SpatialAudioSetting() }
             }
 
             item(key = "spacer_microphone") { Spacer(modifier = Modifier.height(16.dp)) }
@@ -530,7 +544,6 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            // Head gestures intentionally unavailable in this custom build.
 
             item(key = "spacer_dynamic_end_of_charge") { Spacer(modifier = Modifier.height(16.dp)) }
             item(key = "dynamic_end_of_charge") {
@@ -968,7 +981,6 @@ fun AirPodsSettingsScreenPreviewApple() {
                 navigateToPurchase = {},
                 navigateToAdaptiveStrength = {},
                 navigateToEqualizer = {},
-                navigateToHeadTracking = {},
                 navigateToAccessibility = {},
                 navigateToVersion = {},
                 navigateToTroubleshooting = {},
@@ -1015,7 +1027,6 @@ fun AirPodsSettingsScreenPreviewMaterial() {
                 navigateToPurchase = {},
                 navigateToAdaptiveStrength = {},
                 navigateToEqualizer = {},
-                navigateToHeadTracking = {},
                 navigateToAccessibility = {},
                 navigateToVersion = {},
                 navigateToTroubleshooting = {},

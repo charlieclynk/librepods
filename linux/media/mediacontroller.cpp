@@ -95,6 +95,9 @@ void MediaController::followMediaChanges() {
 }
 
 bool MediaController::isActiveOutputDeviceAirPods() {
+  if (connectedDeviceMacAddress.isEmpty()) {
+    return false;
+  }
   QString defaultSink = m_pulseAudio->getDefaultSink();
   LOG_DEBUG("Default sink: " << defaultSink);
   return defaultSink.contains(connectedDeviceMacAddress);

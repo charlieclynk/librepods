@@ -16,22 +16,9 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-@file:OptIn(ExperimentalEncodingApi::class)
 
 package me.kavishdevar.librepods.presentation.widgets
 
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.Context
-import me.kavishdevar.librepods.services.ServiceManager
-import kotlin.io.encoding.ExperimentalEncodingApi
-
-class BatteryWidget : AppWidgetProvider() {
-    override fun onUpdate(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
-    ) {
-        ServiceManager.getService()?.updateBattery()
-    }
+class BatteryWidget : AirPodsWidget() {
+    override val widgetType get() = WidgetType.BATTERY
 }

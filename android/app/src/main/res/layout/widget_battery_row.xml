@@ -1,0 +1,129 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_battery_row"
+    android:layout_width="match_parent"
+    android:layout_height="30dp"
+    android:layout_weight="1"
+    android:baselineAligned="false"
+    android:gravity="center"
+    android:orientation="horizontal">
+    <LinearLayout
+        android:id="@+id/left_battery_cell"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:contentDescription="@string/widget_battery_left"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="3dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/airpods_pro_left_notification"
+            android:tint="@color/widget_text" />
+
+        <TextView
+            android:id="@+id/left_battery_percent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/widget_battery_unknown"
+            android:textColor="@color/widget_text"
+            android:maxLines="1"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/right_battery_cell"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:contentDescription="@string/widget_battery_right"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="3dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/airpods_pro_right_notification"
+            android:tint="@color/widget_text" />
+
+        <TextView
+            android:id="@+id/right_battery_percent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/widget_battery_unknown"
+            android:textColor="@color/widget_text"
+            android:maxLines="1"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/case_battery_cell"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:contentDescription="@string/case_alt"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="3dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/airpods_pro_case_notification"
+            android:tint="@color/widget_text" />
+
+        <TextView
+            android:id="@+id/case_battery_percent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/widget_battery_unknown"
+            android:textColor="@color/widget_text"
+            android:maxLines="1"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/phone_battery_cell"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:contentDescription="@string/widget_battery_phone"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="3dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/smartphone"
+            android:tint="@color/widget_text" />
+
+        <TextView
+            android:id="@+id/phone_battery_percent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/widget_battery_unknown"
+            android:textColor="@color/widget_text"
+            android:maxLines="1"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

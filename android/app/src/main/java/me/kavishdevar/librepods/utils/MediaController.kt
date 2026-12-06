@@ -36,6 +36,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 object MediaController {
     private var initialVolume: Int? = null
     private lateinit var audioManager: AudioManager
+    @Volatile private var initialized = false
+    @Volatile private var monitoringPlayback = false
+    private var pausedForEarDetection = false
     var iPausedTheMedia = false
     var userPlayedTheMedia = false
     private lateinit var sharedPreferences: SharedPreferences
@@ -66,15 +69,16 @@ object MediaController {
     private var lastPlayWithReplay: Boolean = false
     private var lastPlayTime: Long = 0L
 
+    @Synchronized
     fun initialize(audioManager: AudioManager, sharedPreferences: SharedPreferences) {
-        if (this::audioManager.isInitialized) {
+        if (initialized) {
             return
         }
         this.audioManager = audioManager
         this.sharedPreferences = sharedPreferences
         Log.d("MediaController", "Initializing MediaController")
         relativeVolume = sharedPreferences.getBoolean("relative_conversation_awareness_volume", false)
-        conversationAwarenessVolume = sharedPreferences.getInt("conversation_awareness_volume", (audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 0.4).toInt())
+        conversationAwarenessVolume = sharedPreferences.getInt("conversation_awareness_volume", 43)
         conversationAwarenessPauseMusic = sharedPreferences.getBoolean("conversation_awareness_pause_music", false)
 
         preferenceChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -83,7 +87,7 @@ object MediaController {
                     relativeVolume = sharedPreferences.getBoolean("relative_conversation_awareness_volume", false)
                 }
                 "conversation_awareness_volume" -> {
-                    conversationAwarenessVolume = sharedPreferences.getInt("conversation_awareness_volume", (audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * 0.4).toInt())
+                    conversationAwarenessVolume = sharedPreferences.getInt("conversation_awareness_volume", 43)
                 }
                 "conversation_awareness_pause_music" -> {
                     conversationAwarenessPauseMusic = sharedPreferences.getBoolean("conversation_awareness_pause_music", false)
@@ -93,13 +97,44 @@ object MediaController {
 
         sharedPreferences.registerOnSharedPreferenceChangeListener(preferenceChangeListener)
 
-        audioManager.registerAudioPlaybackCallback(cb, null)
+        initialized = true
     }
 
-    val cb = object : AudioManager.AudioPlaybackCallback() {
+    @Synchronized
+    fun setPlaybackMonitoring(enabled: Boolean) {
+        if (!initialized || monitoringPlayback == enabled) return
+        monitoringPlayback = enabled
+        lastKnownIsMusicActive = null
+        if (enabled) audioManager.registerAudioPlaybackCallback(cb, handler)
+        else audioManager.unregisterAudioPlaybackCallback(cb)
+    }
+
+    @Synchronized
+    fun release() {
+        if (!initialized) return
+        setPlaybackMonitoring(false)
+        initialized = false
+        sharedPreferences.unregisterOnSharedPreferenceChangeListener(preferenceChangeListener)
+        handler.removeCallbacksAndMessages(null)
+        initialVolume?.let { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
+        initialVolume = null
+        volumeTransition = null
+        forgetEarDetectionPause()
+        iPausedTheMedia = false
+        userPlayedTheMedia = false
+        pausedForOtherDevice = false
+        pausedWhileTakingOver = false
+        recentlyLostOwnership = false
+        lastSelfActionAt = 0L
+        lastPlaybackCallbackAt = 0L
+        lastKnownIsMusicActive = null
+        lastPlayWithReplay = false
+    }
+
+    private val cb = object : AudioManager.AudioPlaybackCallback() {
         @RequiresApi(Build.VERSION_CODES.R)
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-            super.onPlaybackConfigChanged(configs)
+            if (!monitoringPlayback) return
             val now = SystemClock.uptimeMillis()
             val isActive = audioManager.isMusicActive
             Log.d("MediaController", "Playback config changed, iPausedTheMedia: $iPausedTheMedia, isActive: $isActive, pausedForOtherDevice: $pausedForOtherDevice, lastKnownIsMusicActive: $lastKnownIsMusicActive")
@@ -112,11 +147,7 @@ object MediaController {
                 return
             }
 
-            if (now - lastPlaybackCallbackAt < PLAYBACK_DEBOUNCE_MS) {
-                Log.d("MediaController", "Ignoring playback callback due to debounce (${now - lastPlaybackCallbackAt}ms)")
-                lastPlaybackCallbackAt = now
-                return
-            }
+            if (isActive == lastKnownIsMusicActive && now - lastPlaybackCallbackAt < PLAYBACK_DEBOUNCE_MS) return
             lastPlaybackCallbackAt = now
 
             if (now - lastSelfActionAt < SELF_ACTION_IGNORE_MS) {
@@ -125,27 +156,11 @@ object MediaController {
                 return
             }
 
-            Log.d("MediaController", "Configs received: ${configs?.size ?: 0} configurations")
-            val currentActiveContentTypes = configs?.flatMap { config ->
-                Log.d("MediaController", "Processing config: ${config}, audioAttributes: ${config.audioAttributes}")
-                config.audioAttributes?.let { attrs ->
-                    val contentType = attrs.contentType
-                    Log.d("MediaController", "Config content type: $contentType")
-                    listOf(contentType)
-                } ?: run {
-                    Log.d("MediaController", "Config has no audioAttributes")
-                    emptyList()
-                }
-            }?.toSet() ?: emptySet()
-
-            Log.d("MediaController", "Current active content types: $currentActiveContentTypes")
-
-            val hasNewMusicOrMovie = currentActiveContentTypes.any { contentType ->
-                contentType == android.media.AudioAttributes.CONTENT_TYPE_MUSIC ||
-                contentType == android.media.AudioAttributes.CONTENT_TYPE_MOVIE
+            val hasNewMusicOrMovie = configs.orEmpty().any { config ->
+                val type = config.audioAttributes.contentType
+                type == android.media.AudioAttributes.CONTENT_TYPE_MUSIC ||
+                    type == android.media.AudioAttributes.CONTENT_TYPE_MOVIE
             }
-
-            Log.d("MediaController", "Has new music or movie: $hasNewMusicOrMovie")
 
             if (pausedForOtherDevice) {
                 handler.removeCallbacks(clearPausedForOtherDeviceRunnable)
@@ -170,6 +185,7 @@ object MediaController {
                 return
             }
 
+            if (pausedForEarDetection && isActive) forgetEarDetectionPause()
             if (configs != null && !iPausedTheMedia) {
                 val localMac = ServiceManager.getService()?.localMac ?: return
                 if (localMac == "") return
@@ -211,10 +227,10 @@ object MediaController {
     fun sendPlayPause() {
         if (audioManager.isMusicActive) {
             Log.d("MediaController", "Sending pause because music is active")
-            sendPause()
+            sendPause(force = true)
         } else {
             Log.d("MediaController", "Sending play because music is not active")
-            sendPlay()
+            sendPlay(force = true)
         }
     }
 
@@ -255,10 +271,37 @@ object MediaController {
     }
 
     @Synchronized
+    fun pauseForEarDetection() {
+        if (audioManager.isMusicActive && !pausedForEarDetection) {
+            sendPause(force = true)
+            pausedForEarDetection = true
+        }
+    }
+
+    @Synchronized
+    fun hasEarDetectionPause(): Boolean = pausedForEarDetection
+
+    @Synchronized
+    fun resumeAfterEarDetection() {
+        if (!pausedForEarDetection) return
+        if (!audioManager.isMusicActive) sendPlay()
+        forgetEarDetectionPause()
+    }
+
+    @Synchronized
+    fun forgetEarDetectionPause() {
+        if (pausedForEarDetection) {
+            pausedForEarDetection = false
+            iPausedTheMedia = false
+        }
+    }
+
+    @Synchronized
     fun sendPause(force: Boolean = false) {
         Log.d("MediaController", "Sending pause with iPausedTheMedia: $iPausedTheMedia, userPlayedTheMedia: $userPlayedTheMedia, isMusicActive: ${audioManager.isMusicActive}, force: $force")
         if ((audioManager.isMusicActive) && (!userPlayedTheMedia || force)) {
-            iPausedTheMedia = if (force) audioManager.isMusicActive else true
+            pausedForEarDetection = false
+            iPausedTheMedia = true
             userPlayedTheMedia = false
             audioManager.dispatchMediaKeyEvent(
                 KeyEvent(
@@ -279,6 +322,7 @@ object MediaController {
     @Synchronized
     fun sendPlay(replayWhenPaused: Boolean = false, force: Boolean = false) {
         Log.d("MediaController", "Sending play with iPausedTheMedia: $iPausedTheMedia, replayWhenPaused: $replayWhenPaused, force: $force")
+        if (iPausedTheMedia || force) pausedForEarDetection = false
         if (replayWhenPaused) {
             lastPlayWithReplay = true
             lastPlayTime = SystemClock.uptimeMillis()
@@ -344,20 +388,24 @@ object MediaController {
         }
     }
 
-    private fun smoothVolumeTransition(fromVolume: Int, toVolume: Int) {
-        Log.d("MediaController", "Smooth volume transition from $fromVolume to $toVolume")
-        val step = if (fromVolume < toVolume) 1 else -1
-        val delay = 50L
-        var currentVolume = fromVolume
+    private var volumeTransition: Runnable? = null
 
-        handler.post(object : Runnable {
+    private fun smoothVolumeTransition(fromVolume: Int, toVolume: Int) {
+        volumeTransition?.let(handler::removeCallbacks)
+        if (fromVolume == toVolume) {
+            volumeTransition = null
+            return
+        }
+        val step = if (fromVolume < toVolume) 1 else -1
+        var currentVolume = fromVolume
+        volumeTransition = object : Runnable {
             override fun run() {
-                if (currentVolume != toVolume) {
-                    currentVolume += step
-                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, currentVolume, 0)
-                    handler.postDelayed(this, delay)
-                }
+                if (!initialized || volumeTransition !== this) return
+                currentVolume += step
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, currentVolume, 0)
+                if (currentVolume != toVolume) handler.postDelayed(this, 50L)
+                else volumeTransition = null
             }
-        })
+        }.also { handler.post(it) }
     }
 }

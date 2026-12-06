@@ -1,0 +1,68 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_listening_row"
+    android:layout_width="match_parent"
+    android:layout_height="38dp"
+    android:layout_weight="1"
+    android:baselineAligned="false"
+    android:gravity="center"
+    android:orientation="horizontal">
+    <ImageView
+        android:id="@+id/widget_off_button"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginHorizontal="2dp"
+        android:layout_marginVertical="2dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_control"
+        android:contentDescription="@string/off"
+        android:padding="5dp"
+        android:maxHeight="44dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/widget_listening_off"
+        android:tint="@color/widget_text" />
+
+    <ImageView
+        android:id="@+id/widget_transparency_button"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginHorizontal="2dp"
+        android:layout_marginVertical="2dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_control"
+        android:contentDescription="@string/transparency"
+        android:padding="5dp"
+        android:maxHeight="44dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/transparency"
+        android:tint="@color/widget_text" />
+
+    <ImageView
+        android:id="@+id/widget_adaptive_button"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginHorizontal="2dp"
+        android:layout_marginVertical="2dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_control"
+        android:contentDescription="@string/adaptive"
+        android:padding="5dp"
+        android:maxHeight="44dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/adaptive"
+        android:tint="@color/widget_text" />
+
+    <ImageView
+        android:id="@+id/widget_anc_button"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginHorizontal="2dp"
+        android:layout_marginVertical="2dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_control"
+        android:contentDescription="@string/noise_cancellation"
+        android:padding="5dp"
+        android:maxHeight="44dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/noise_cancellation"
+        android:tint="@color/widget_text" />
+</LinearLayout>

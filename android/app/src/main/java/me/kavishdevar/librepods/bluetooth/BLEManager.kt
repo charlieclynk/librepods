@@ -29,11 +29,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import me.kavishdevar.librepods.utils.BluetoothCryptography
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
-import kotlin.collections.iterator
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -45,7 +45,7 @@ class BLEManager(private val context: Context) {
 
     data class AirPodsStatus(
         val address: String,
-        val lastSeen: Long = System.currentTimeMillis(),
+        val lastSeen: Long = SystemClock.elapsedRealtime(),
         val paired: Boolean = false,
         val model: String = "Unknown",
         val leftBattery: Int? = null,
@@ -82,7 +82,11 @@ class BLEManager(private val context: Context) {
     private val sharedPreferences: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private var currentGlobalLidState: Boolean? = null
     private var lastBroadcastTime: Long = 0
-    private val processedAddresses = mutableSetOf<String>()
+    private val lastAdvertisement = mutableMapOf<String, ByteArray>()
+    private var configuredIrk: String? = null
+    private var configuredEncryptionKey: String? = null
+    private var irk: ByteArray? = null
+    private var encryptionKey: ByteArray? = null
 
     private val lastValidCaseBatteryMap = mutableMapOf<String, Int>()
     private val modelNames = mapOf(
@@ -115,7 +119,7 @@ class BLEManager(private val context: Context) {
         override fun run() {
             cleanupStaleDevices()
             checkLidStateTimeout()
-            cleanupHandler.postDelayed(this, CLEANUP_INTERVAL_MS)
+            scheduleCleanup()
         }
     }
 
@@ -125,6 +129,7 @@ class BLEManager(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun startScanning() {
+        if (mScanCallback != null) return
         try {
             Log.d(TAG, "Starting BLE scanner")
 
@@ -136,17 +141,12 @@ class BLEManager(private val context: Context) {
                 return
             }
 
-            if (mBluetoothLeScanner != null && mScanCallback != null) {
-                mBluetoothLeScanner?.stopScan(mScanCallback)
-                mScanCallback = null
-            }
-
             if (!btAdapter.isEnabled) {
                 Log.d(TAG, "Bluetooth is disabled")
                 return
             }
 
-            mBluetoothLeScanner = btAdapter.bluetoothLeScanner
+            val scanner = btAdapter.bluetoothLeScanner ?: return
 
             val scanSettings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
@@ -156,75 +156,82 @@ class BLEManager(private val context: Context) {
                 .setReportDelay(1000L)
                 .build()
 
-            val manufacturerData = ByteArray(27)
-            val manufacturerDataMask = ByteArray(27)
-
-            manufacturerData[0] = 7
-            manufacturerData[1] = 25
-
-            manufacturerDataMask[0] = -1
-            manufacturerDataMask[1] = -1
-
             val scanFilter = ScanFilter.Builder()
-                .setManufacturerData(76, manufacturerData, manufacturerDataMask)
+                .setManufacturerData(76, byteArrayOf(7, 25))
                 .build()
 
-            mScanCallback = object : ScanCallback() {
+            val callback = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, result: ScanResult) {
-                    processScanResult(result)
+                    if (mScanCallback === this) processScanResult(result)
                 }
 
                 override fun onBatchScanResults(results: List<ScanResult>) {
-                    processedAddresses.clear()
-                    for (result in results) {
-                        processScanResult(result)
+                    if (mScanCallback !== this) return
+                    // Keep the newest advertisement per address so stale batches cannot roll state back.
+                    for ((_, reports) in results.groupBy { it.device.address }) {
+                        reports.maxByOrNull { it.timestampNanos }?.let(::processScanResult)
                     }
                 }
 
                 override fun onScanFailed(errorCode: Int) {
+                    if (mScanCallback !== this) return
+                    mScanCallback = null
+                    mBluetoothLeScanner = null
                     Log.e(TAG, "BLE scan failed with error code: $errorCode")
                 }
             }
 
-            mBluetoothLeScanner?.startScan(listOf(scanFilter), scanSettings, mScanCallback)
-            Log.d(TAG, "BLE scanner started successfully")
-
-            cleanupHandler.removeCallbacks(cleanupRunnable)
-            cleanupHandler.postDelayed(cleanupRunnable, CLEANUP_INTERVAL_MS)
-        } catch (t: Throwable) {
-            Log.e(TAG, "Error starting BLE scanner", t)
+            mScanCallback = callback
+            mBluetoothLeScanner = scanner
+            scanner.startScan(listOf(scanFilter), scanSettings, callback)
+        } catch (e: Exception) {
+            stopScanning()
+            Log.e(TAG, "Error starting BLE scanner", e)
         }
     }
 
     @SuppressLint("MissingPermission")
     fun stopScanning() {
-        try {
-            if (mBluetoothLeScanner != null && mScanCallback != null) {
-                Log.d(TAG, "Stopping BLE scanner")
-                mBluetoothLeScanner?.stopScan(mScanCallback)
-                mScanCallback = null
-            }
-
-            cleanupHandler.removeCallbacks(cleanupRunnable)
-        } catch (t: Throwable) {
-            Log.e(TAG, "Error stopping BLE scanner", t)
-        }
-    }
-
-    @OptIn(ExperimentalEncodingApi::class)
-    private fun getEncryptionKeyFromPreferences(): ByteArray? {
-        val keyBase64 = sharedPreferences.getString(AACPManager.Companion.ProximityKeyType.ENC_KEY.name, null)
-        return if (keyBase64 != null) {
+        val callback = mScanCallback
+        val scanner = mBluetoothLeScanner
+        mScanCallback = null
+        mBluetoothLeScanner = null
+        cleanupHandler.removeCallbacks(cleanupRunnable)
+        deviceStatusMap.clear()
+        verifiedAddresses.clear()
+        lastAdvertisement.clear()
+        lastValidCaseBatteryMap.clear()
+        currentGlobalLidState = null
+        if (callback != null) {
             try {
-                Base64.decode(keyBase64)
+                scanner?.stopScan(callback)
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to decode encryption key", e)
-                null
+                Log.w(TAG, "Error stopping BLE scanner", e)
             }
-        } else {
-            null
         }
     }
+
+    private fun updateKeys() {
+        val newIrk = sharedPreferences.getString(AACPManager.Companion.ProximityKeyType.IRK.name, null)
+        val newEncryptionKey = sharedPreferences.getString(AACPManager.Companion.ProximityKeyType.ENC_KEY.name, null)
+        if (newIrk != configuredIrk) {
+            configuredIrk = newIrk
+            irk = decodeKey(newIrk)
+            verifiedAddresses.clear()
+            deviceStatusMap.clear()
+            lastAdvertisement.clear()
+            lastValidCaseBatteryMap.clear()
+            currentGlobalLidState = null
+        }
+        if (newEncryptionKey != configuredEncryptionKey) {
+            configuredEncryptionKey = newEncryptionKey
+            encryptionKey = decodeKey(newEncryptionKey)
+            lastAdvertisement.clear()
+        }
+    }
+
+    private fun decodeKey(value: String?): ByteArray? =
+        value?.let { runCatching { Base64.decode(it) }.getOrNull()?.takeIf { key -> key.size == 16 } }
 
     @SuppressLint("GetInstance")
     private fun decryptLastBytes(data: ByteArray, key: ByteArray): ByteArray? {
@@ -255,35 +262,40 @@ class BLEManager(private val context: Context) {
             val scanRecord = result.scanRecord ?: return
             val address = result.device.address
 
-            if (processedAddresses.contains(address)) {
-                return
-            }
-
             val manufacturerData = scanRecord.getManufacturerSpecificData(76) ?: return
             if (manufacturerData.size <= 20) return
 
-            if (!verifiedAddresses.contains(address)) {
-                val irk = getIrkFromPreferences()
-                if (irk == null || !BluetoothCryptography.verifyRPA(address, irk)) {
-                    return
-                }
+            updateKeys()
+            if (address !in verifiedAddresses) {
+                val key = irk ?: return
+                if (!BluetoothCryptography.verifyRPA(address, key)) return
                 verifiedAddresses.add(address)
-                Log.d(TAG, "RPA verified and added to trusted list: $address")
             }
 
-            processedAddresses.add(address)
-            lastBroadcastTime = System.currentTimeMillis()
+            val seenAt = minOf(SystemClock.elapsedRealtime(), result.timestampNanos / 1_000_000)
+            val previousStatus = deviceStatusMap[address]
+            if (previousStatus != null && previousStatus.lastSeen >= seenAt) return
+            lastBroadcastTime = maxOf(lastBroadcastTime, seenAt)
 
-            val encryptionKey = getEncryptionKeyFromPreferences()
-            val decryptedData = if (encryptionKey != null) decryptLastBytes(manufacturerData, encryptionKey) else null
-            val parsedStatus = if (decryptedData != null && decryptedData.size == 16) {
+            if (previousStatus != null && lastAdvertisement[address]?.contentEquals(manufacturerData) == true) {
+                deviceStatusMap[address] = previousStatus.copy(lastSeen = seenAt)
+                if (previousStatus.lidOpen && currentGlobalLidState != true) {
+                    currentGlobalLidState = true
+                    airPodsStatusListener?.onLidStateChanged(true)
+                    cleanupHandler.removeCallbacks(cleanupRunnable)
+                    scheduleCleanup()
+                }
+                return
+            }
+
+            val decryptedData = encryptionKey?.let { decryptLastBytes(manufacturerData, it) }
+            val parsedStatus = if (decryptedData?.size == 16) {
                 parseProximityMessageWithDecryption(address, manufacturerData, decryptedData)
             } else {
                 parseProximityMessage(address, manufacturerData)
-            }
-
-            val previousStatus = deviceStatusMap[address]
+            }.copy(lastSeen = seenAt)
             deviceStatusMap[address] = parsedStatus
+            lastAdvertisement[address] = manufacturerData
 
             airPodsStatusListener?.let { listener ->
                 if (previousStatus == null) {
@@ -296,7 +308,7 @@ class BLEManager(private val context: Context) {
                         Log.d(TAG, "Lid state ${if (parsedStatus.lidOpen) "opened" else "closed"} (detected from new device)")
                     }
                 } else {
-                    if (parsedStatus != previousStatus) {
+                    if (parsedStatus.connectionState != previousStatus.connectionState) {
                         listener.onDeviceStatusChanged(parsedStatus, previousStatus)
                     }
 
@@ -322,14 +334,21 @@ class BLEManager(private val context: Context) {
 
                     if (parsedStatus.leftBattery != previousStatus.leftBattery ||
                         parsedStatus.rightBattery != previousStatus.rightBattery ||
-                        parsedStatus.caseBattery != previousStatus.caseBattery) {
+                        parsedStatus.caseBattery != previousStatus.caseBattery ||
+                        parsedStatus.isLeftCharging != previousStatus.isLeftCharging ||
+                        parsedStatus.isRightCharging != previousStatus.isRightCharging ||
+                        parsedStatus.isCaseCharging != previousStatus.isCaseCharging) {
                         listener.onBatteryChanged(parsedStatus)
                         Log.d(TAG, "Battery changed - Left: ${parsedStatus.leftBattery}, Right: ${parsedStatus.rightBattery}, Case: ${parsedStatus.caseBattery}")
                     }
                 }
             }
-        } catch (t: Throwable) {
-            Log.e(TAG, "Error processing scan result", t)
+            if (!cleanupHandler.hasCallbacks(cleanupRunnable) || parsedStatus.lidOpen != previousStatus?.lidOpen) {
+                cleanupHandler.removeCallbacks(cleanupRunnable)
+                scheduleCleanup()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error processing scan result", e)
         }
     }
 
@@ -362,7 +381,7 @@ class BLEManager(private val context: Context) {
         val rawCaseBatteryByte = decrypted[3].toInt() and 0xFF
         val (isCaseCharging, rawCaseBattery) = formatBattery(rawCaseBatteryByte)
 
-        val caseBattery = if (rawCaseBatteryByte == 0xFF || (isCaseCharging && rawCaseBattery == 127)) {
+        val caseBattery = if (rawCaseBattery > 100) {
             lastValidCaseBatteryMap[address]
         } else {
             lastValidCaseBatteryMap[address] = rawCaseBattery
@@ -373,11 +392,11 @@ class BLEManager(private val context: Context) {
 
         return AirPodsStatus(
             address = address,
-            lastSeen = System.currentTimeMillis(),
+            lastSeen = SystemClock.elapsedRealtime(),
             paired = paired,
             model = model,
-            leftBattery = leftBattery,
-            rightBattery = rightBattery,
+            leftBattery = leftBattery.takeIf { it <= 100 },
+            rightBattery = rightBattery.takeIf { it <= 100 },
             caseBattery = caseBattery,
             isLeftInEar = isLeftInEar,
             isRightInEar = isRightInEar,
@@ -391,15 +410,17 @@ class BLEManager(private val context: Context) {
     }
 
     private fun cleanupStaleDevices() {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         val staleCutoff = now - STALE_DEVICE_TIMEOUT_MS
         val hadDevices = deviceStatusMap.isNotEmpty()
 
-        val staleDevices = deviceStatusMap.filter { it.value.lastSeen < staleCutoff }
+        val staleDevices = deviceStatusMap.filter { it.value.lastSeen <= staleCutoff }
 
         for (device in staleDevices) {
             deviceStatusMap.remove(device.key)
-            Log.d(TAG, "Removed stale device from tracking: ${device.key}")
+            lastAdvertisement.remove(device.key)
+            lastValidCaseBatteryMap.remove(device.key)
+            verifiedAddresses.remove(device.key)
         }
 
         if (hadDevices && deviceStatusMap.isEmpty()) {
@@ -408,27 +429,19 @@ class BLEManager(private val context: Context) {
     }
 
     private fun checkLidStateTimeout() {
-        val currentTime = System.currentTimeMillis()
-        if (currentTime - lastBroadcastTime > LID_CLOSE_TIMEOUT_MS && currentGlobalLidState == true) {
+        val currentTime = SystemClock.elapsedRealtime()
+        if (currentTime - lastBroadcastTime >= LID_CLOSE_TIMEOUT_MS && currentGlobalLidState == true) {
             Log.d(TAG, "No broadcasts for ${LID_CLOSE_TIMEOUT_MS}ms, forcing lid state to closed")
             currentGlobalLidState = false
             airPodsStatusListener?.onLidStateChanged(false)
         }
     }
 
-    @OptIn(ExperimentalEncodingApi::class)
-    private fun getIrkFromPreferences(): ByteArray? {
-        val irkBase64 = sharedPreferences.getString(AACPManager.Companion.ProximityKeyType.IRK.name, null)
-        return if (irkBase64 != null) {
-            try {
-                Base64.decode(irkBase64)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to decode IRK", e)
-                null
-            }
-        } else {
-            null
-        }
+    private fun scheduleCleanup() {
+        val oldest = deviceStatusMap.values.minOfOrNull { it.lastSeen } ?: return
+        val expiry = oldest + STALE_DEVICE_TIMEOUT_MS
+        val next = if (currentGlobalLidState == true) minOf(expiry, lastBroadcastTime + LID_CLOSE_TIMEOUT_MS) else expiry
+        cleanupHandler.postDelayed(cleanupRunnable, (next - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
     }
 
     private fun parseProximityMessage(address: String, data: ByteArray): AirPodsStatus {
@@ -473,7 +486,7 @@ class BLEManager(private val context: Context) {
 
         return AirPodsStatus(
             address = address,
-            lastSeen = System.currentTimeMillis(),
+            lastSeen = SystemClock.elapsedRealtime(),
             paired = paired,
             model = model,
             leftBattery = decodeBattery(leftBatteryNibble),
@@ -492,8 +505,7 @@ class BLEManager(private val context: Context) {
 
     companion object {
         private const val TAG = "AirPodsBLE"
-        private const val CLEANUP_INTERVAL_MS = 10000L
         private const val STALE_DEVICE_TIMEOUT_MS = 15000L
-        private const val LID_CLOSE_TIMEOUT_MS = 2500L
+        private const val LID_CLOSE_TIMEOUT_MS = 6500L
     }
 }

@@ -1,104 +1,12 @@
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    style="@style/Widget.LibrePods.AppWidget.Container"
-    android:id="@+id/listening_mode_widget"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:theme="@style/Theme.LibrePods.AppWidgetContainer"
-    tools:ignore="ContentDescription,NestedWeights">
-
-    <LinearLayout
-        android:id="@android:id/background"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:baselineAligned="false"
-        android:orientation="horizontal">
-
-        <LinearLayout
-            android:id="@+id/widget_off_button"
-            android:contentDescription="@string/off"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginVertical="4dp"
-            android:layout_marginStart="12dp"
-            android:layout_marginEnd="2dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_button_shape_start"
-            android:clickable="true"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ImageView
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:src="@drawable/widget_listening_off"
-                android:tint="@color/white"
-                android:importantForAccessibility="no" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/widget_transparency_button"
-            android:contentDescription="@string/transparency"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginVertical="4dp"
-            android:layout_marginEnd="2dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_button_shape_middle"
-            android:clickable="true"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ImageView
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:src="@drawable/transparency"
-                android:tint="@color/white"
-                android:importantForAccessibility="no" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/widget_adaptive_button"
-            android:contentDescription="@string/adaptive"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginVertical="4dp"
-            android:layout_marginStart="2dp"
-            android:layout_marginEnd="2dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_button_shape_middle"
-            android:clickable="true"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ImageView
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:src="@drawable/adaptive"
-                android:tint="@color/white"
-                android:importantForAccessibility="no" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/widget_anc_button"
-            android:contentDescription="@string/noise_cancellation"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginVertical="4dp"
-            android:layout_marginStart="2dp"
-            android:layout_marginEnd="12dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_button_shape_end"
-            android:clickable="true"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ImageView
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:src="@drawable/noise_cancellation"
-                android:tint="@color/white"
-                android:importantForAccessibility="no" />
-        </LinearLayout>
-    </LinearLayout>
-</RelativeLayout>
+    android:minHeight="48dp"
+    android:paddingHorizontal="7dp"
+    android:paddingVertical="4dp"
+    android:background="@drawable/widget_background"
+    android:gravity="center"
+    android:orientation="vertical">
+    <include layout="@layout/widget_listening_row" />
+</LinearLayout>

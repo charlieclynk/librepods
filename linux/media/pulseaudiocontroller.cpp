@@ -288,10 +288,20 @@ bool PulseAudioController::waitForOperation(pa_operation *op)
 {
     if (!op) return false;
 
+    pa_operation_set_state_callback(op, [](pa_operation *, void *userdata) {
+        pa_threaded_mainloop_signal(static_cast<pa_threaded_mainloop *>(userdata), 0);
+    }, m_mainloop);
+
     while (pa_operation_get_state(op) == PA_OPERATION_RUNNING)
     {
+        if (!PA_CONTEXT_IS_GOOD(pa_context_get_state(m_context)))
+        {
+            pa_operation_cancel(op);
+            break;
+        }
         pa_threaded_mainloop_wait(m_mainloop);
     }
 
+    pa_operation_set_state_callback(op, nullptr, nullptr);
     return pa_operation_get_state(op) == PA_OPERATION_DONE;
 }

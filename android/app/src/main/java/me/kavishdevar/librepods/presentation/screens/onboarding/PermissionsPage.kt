@@ -65,8 +65,7 @@ fun PermissionsPage(
 
     val phonePermissionState = rememberMultiplePermissionsState(
         listOf(
-            "android.permission.READ_PHONE_STATE",
-            "android.permission.ANSWER_PHONE_CALLS"
+            "android.permission.READ_PHONE_STATE"
         )
     ) {
         if (grantingAll) {

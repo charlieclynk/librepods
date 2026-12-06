@@ -25,10 +25,10 @@ jobs:
         with:
           packages: platform-tools
       - name: Install Android build tools
-        run: sdkmanager --channel=3 "platforms;android-37" "ndk;30.0.14904198" "cmake;3.22.1"
+        run: sdkmanager "platforms;android-37.0" "ndk;30.0.16248370" "cmake;3.22.1"
       - name: Build FOSS debug APK
         working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleFossDebug --no-daemon
+        run: chmod +x gradlew && ./gradlew testFossDebugUnitTest assembleFossDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: LibrePods-custom-debug
