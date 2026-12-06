@@ -33,6 +33,7 @@ jobs:
         run: sdkmanager "platforms;android-37.0" "ndk;30.0.16248370" "cmake;3.22.1"
       - name: Build FOSS debug APK
         working-directory: android
+        shell: bash
         run: |
           chmod +x gradlew
           log="$RUNNER_TEMP/librepods-gradle.log"

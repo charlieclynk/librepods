@@ -1999,9 +1999,9 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     }
                 }
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                    if (target?.uuids?.contains(AIRPODS_UUID) == true || target?.address == macAddress) {
-                        if (target != null) connectToSocket(adapter, target)
-                    }
+                    if (target != null &&
+                        (target.uuids?.contains(AIRPODS_UUID) == true || target.address == macAddress)
+                    ) connectToSocket(adapter, target)
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     if (target != null && (target == device || target == connectingDevice)) {

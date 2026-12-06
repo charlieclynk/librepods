@@ -26,8 +26,6 @@ sealed interface Screen: NavKey {
     data object Troubleshooting: Screen
 
     @Serializable
-
-    @Serializable
     data object Accessibility: Screen
 
     @Serializable

@@ -28,6 +28,7 @@ import android.content.Intent
 import android.os.BatteryManager
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.material3.ExperimentalMaterial3Api
 import me.kavishdevar.librepods.MainActivity
 import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.data.Battery
@@ -123,6 +124,7 @@ internal object AirPodsWidgets {
         return level.takeIf { it in 0..100 }?.let { PhoneBattery(it, battery.isCharging) }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     fun render(
         context: Context,
         manager: AppWidgetManager,
