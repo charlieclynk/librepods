@@ -33,6 +33,10 @@
             android:text="@string/widget_battery_unknown"
             android:textColor="@color/widget_text"
             android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="9sp"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeStepGranularity="1sp"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -63,6 +67,10 @@
             android:text="@string/widget_battery_unknown"
             android:textColor="@color/widget_text"
             android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="9sp"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeStepGranularity="1sp"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -93,6 +101,10 @@
             android:text="@string/widget_battery_unknown"
             android:textColor="@color/widget_text"
             android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="9sp"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeStepGranularity="1sp"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -124,6 +136,10 @@
             android:text="@string/widget_battery_unknown"
             android:textColor="@color/widget_text"
             android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="9sp"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeStepGranularity="1sp"
             android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>
