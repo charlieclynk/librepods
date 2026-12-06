@@ -73,8 +73,8 @@ class NoiseControlWidget : AppWidgetProvider() {
             R.id.widget_anc_button,
             PendingIntent.getBroadcast(context, 3, ancIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         )
-        ServiceManager.getService()?.updateNoiseControlWidget()
         appWidgetManager.updateAppWidget(appWidgetIds, views)
+        ServiceManager.getService()?.updateNoiseControlWidget()
     }
 
     override fun onReceive(context: Context, intent: Intent) {
