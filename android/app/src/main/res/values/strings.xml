@@ -137,8 +137,6 @@
     <string name="adjust_media">Adjust Music and Video</string>
     <string name="adjust_calls">Adjust Calls</string>
     <string name="widget">Widget</string>
-    <string name="show_phone_battery_in_widget">Show phone battery in widget</string>
-    <string name="show_phone_battery_in_widget_description">Display your phone\'s battery level in the widget alongside AirPods battery</string>
     <string name="popup_animations">Popup Animations</string>
     <string name="show_bottom_sheet_popup">Bottom sheet popup</string>
     <string name="show_bottom_sheet_popup_description">Show the iOS-style modal popup at the bottom when AirPods connect.</string>
@@ -305,7 +303,6 @@
     <string name="airpods_controls_widget_description">Battery and listening modes in one widget.</string>
     <string name="widget_battery_left">Left AirPod</string>
     <string name="widget_battery_right">Right AirPod</string>
-    <string name="widget_battery_phone">Phone</string>
     <string name="widget_battery_unknown" translatable="false">—</string>
     <string name="widget_battery_unavailable">%1$s battery unavailable</string>
     <string name="widget_battery_level">%1$s · %2$s</string>

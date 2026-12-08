@@ -137,8 +137,6 @@
     <string name="adjust_media">音楽とビデオを調整</string>
     <string name="adjust_calls">通話を調整</string>
     <string name="widget">ウィジェット</string>
-    <string name="show_phone_battery_in_widget">ウィジェットにスマートフォンのバッテリーを表示</string>
-    <string name="show_phone_battery_in_widget_description">AirPodsのバッテリーと並べて、スマートフォンのバッテリー残量をウィジェットに表示します</string>
     <string name="popup_animations">ポップアップアニメーション</string>
     <string name="show_bottom_sheet_popup">ボトムシートポップアップ</string>
     <string name="show_bottom_sheet_popup_description">AirPodsの接続時に画面下部にiOSスタイルのモーダルポップアップを表示します。</string>

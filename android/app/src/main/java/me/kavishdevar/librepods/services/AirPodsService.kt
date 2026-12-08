@@ -168,7 +168,6 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         var earInsertionDelaySeconds: Int = EarDetectionSettings.DEFAULT_DELAY_SECONDS,
         var pauseOnSingleRemoval: Boolean = false,
         var conversationAwarenessPauseMusic: Boolean = false,
-        var showPhoneBatteryInWidget: Boolean = true,
         var relativeConversationAwarenessVolume: Boolean = true,
         var disconnectWhenNotWearing: Boolean = false,
         var conversationAwarenessVolume: Int = 43,
@@ -370,9 +369,6 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     "automatic_ear_detection", true
                 )
                 if (!contains("long_press_nc")) putBoolean("long_press_nc", true)
-                if (!contains("show_phone_battery_in_widget")) putBoolean(
-                    "show_phone_battery_in_widget", true
-                )
                 if (!contains("single_anc")) putBoolean("single_anc", true)
                 if (!contains("long_press_transparency")) putBoolean(
                     "long_press_transparency", true
@@ -533,7 +529,6 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             telephonyRegistered = true
         }
 
-        updateWidgetBatteryReceiver()
         updateHomeWidgets(force = true)
         val bluetoothFilter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
@@ -1111,9 +1106,6 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             conversationAwarenessPauseMusic = sharedPreferences.getBoolean(
                 "conversation_awareness_pause_music", false
             ),
-            showPhoneBatteryInWidget = sharedPreferences.getBoolean(
-                "show_phone_battery_in_widget", true
-            ),
             relativeConversationAwarenessVolume = sharedPreferences.getBoolean(
                 "relative_conversation_awareness_volume", true
             ),
@@ -1241,12 +1233,6 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
             "conversation_awareness_pause_music" -> config.conversationAwarenessPauseMusic =
                 preferences.getBoolean(key, false)
-
-            "show_phone_battery_in_widget" -> {
-                config.showPhoneBatteryInWidget = preferences.getBoolean(key, true)
-                updateWidgetBatteryReceiver()
-                updateHomeWidgets()
-            }
 
             "relative_conversation_awareness_volume" -> config.relativeConversationAwarenessVolume =
                 preferences.getBoolean(key, true)
@@ -1472,26 +1458,6 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     //    var isConnectedLocally = false
     var device: BluetoothDevice? = null
 
-    private var widgetBatteryRegistered = false
-    private val widgetBatteryReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            updateHomeWidgets()
-        }
-    }
-
-    internal fun updateWidgetBatteryReceiver() {
-        val manager = AppWidgetManager.getInstance(this)
-        val needsPhoneBattery = config.showPhoneBatteryInWidget &&
-            WidgetType.BATTERY.ids(this, manager).isNotEmpty()
-        if (needsPhoneBattery && !widgetBatteryRegistered) {
-            registerReceiver(widgetBatteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), RECEIVER_NOT_EXPORTED)
-            widgetBatteryRegistered = true
-        } else if (!needsPhoneBattery && widgetBatteryRegistered) {
-            unregisterReceiver(widgetBatteryReceiver)
-            widgetBatteryRegistered = false
-        }
-    }
-
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateHomeWidgets(force = true)
@@ -1660,15 +1626,13 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     private val lastWidgetStates = mutableMapOf<WidgetType, WidgetState>()
 
-    internal fun homeWidgetState(includePhone: Boolean = config.showPhoneBatteryInWidget): WidgetState {
+    internal fun homeWidgetState(): WidgetState {
         val connected = BluetoothConnectionManager.aacpSocket?.isConnected == true
         val allowOff = aacpManager.getControlCommandStatus(AACPManager.Companion.ControlCommandIdentifiers.ALLOW_OFF_OPTION)
             ?.value?.firstOrNull()?.let { it == 1.toByte() }
             ?: sharedPreferences.getBoolean("off_listening_mode", true)
         return WidgetState(
             batteries = batteryNotification.getBattery(),
-            includePhone = includePhone,
-            phone = if (includePhone) AirPodsWidgets.phoneBattery(this) else null,
             connected = connected,
             listeningMode = confirmedWidgetMode,
             allowOff = allowOff
@@ -1689,19 +1653,15 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             } else type to ids
         }
         if (activeWidgets.isEmpty()) return
-        val state = homeWidgetState(
-            includePhone = config.showPhoneBatteryInWidget && activeWidgets.any { it.first == WidgetType.BATTERY }
-        )
+        val state = homeWidgetState()
         for ((type, ids) in activeWidgets) {
             val display = if (type.hasBattery) {
                 state.copy(
-                    includePhone = type == WidgetType.BATTERY && state.includePhone,
-                    phone = if (type == WidgetType.BATTERY) state.phone else null,
                     connected = type.hasControls && state.connected,
                     listeningMode = if (type.hasControls) state.listeningMode else null,
                     allowOff = !type.hasControls || state.allowOff,
                 )
-            } else state.copy(batteries = emptyList(), includePhone = false, phone = null)
+            } else state.copy(batteries = emptyList())
             if (force || lastWidgetStates[type] != display) {
                 AirPodsWidgets.render(this, manager, type, ids, display)
                 lastWidgetStates[type] = display
@@ -1711,7 +1671,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     internal fun setWidgetListeningMode(mode: Int) {
         if (mode !in 1..4 || BluetoothConnectionManager.aacpSocket?.isConnected != true) return
-        val state = homeWidgetState(includePhone = false)
+        val state = homeWidgetState()
         if ((mode == 1 && !state.allowOff) || mode == state.listeningMode) return
         serviceScope.launch(Dispatchers.IO) {
             aacpManager.sendControlCommand(AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE.value, mode)
@@ -2638,7 +2598,6 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         sharedPreferences.unregisterOnSharedPreferenceChangeListener(this)
         unregisterReceiver(bluetoothReceiver)
         externalBroadcastReceiver?.let(::unregisterReceiver)
-        if (widgetBatteryRegistered) unregisterReceiver(widgetBatteryReceiver)
         bleManager.stopScanning()
         if (telephonyRegistered) telephonyManager.unregisterTelephonyCallback(phoneStateListener)
         MediaController.release()

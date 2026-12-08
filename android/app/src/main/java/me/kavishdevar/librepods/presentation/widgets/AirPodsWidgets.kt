@@ -25,7 +25,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.BatteryManager
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,14 +52,10 @@ internal enum class WidgetType(
 
 internal data class WidgetState(
     val batteries: List<Battery> = emptyList(),
-    val includePhone: Boolean = false,
-    val phone: PhoneBattery? = null,
     val connected: Boolean = false,
     val listeningMode: Int? = null,
     val allowOff: Boolean = true,
 )
-
-internal data class PhoneBattery(val level: Int, val charging: Boolean)
 
 class AirPodsControlsWidget : AirPodsWidget() {
     override val widgetType get() = WidgetType.COMBINED
@@ -70,19 +65,8 @@ abstract class AirPodsWidget : AppWidgetProvider() {
     internal abstract val widgetType: WidgetType
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        val service = ServiceManager.getService()
-        service?.updateWidgetBatteryReceiver()
-        val state = service?.homeWidgetState() ?: WidgetState(
-            includePhone = widgetType == WidgetType.BATTERY &&
-                context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                    .getBoolean("show_phone_battery_in_widget", true),
-            phone = if (widgetType == WidgetType.BATTERY) AirPodsWidgets.phoneBattery(context) else null
-        )
+        val state = ServiceManager.getService()?.homeWidgetState() ?: WidgetState()
         AirPodsWidgets.render(context, manager, widgetType, appWidgetIds, state)
-    }
-
-    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        ServiceManager.getService()?.updateWidgetBatteryReceiver()
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -110,19 +94,12 @@ internal object AirPodsWidgets {
         BatteryCell(BatteryComponent.RIGHT, R.id.right_battery_cell, R.id.right_battery_percent, R.string.widget_battery_right),
         BatteryCell(BatteryComponent.CASE, R.id.case_battery_cell, R.id.case_battery_percent, R.string.case_alt),
     )
-    private val phoneCell = BatteryCell(0, R.id.phone_battery_cell, R.id.phone_battery_percent, R.string.widget_battery_phone)
     private val controls = listOf(
         ListeningControl(1, R.id.widget_off_button, R.string.off),
         ListeningControl(3, R.id.widget_transparency_button, R.string.transparency),
         ListeningControl(4, R.id.widget_adaptive_button, R.string.adaptive),
         ListeningControl(2, R.id.widget_anc_button, R.string.noise_cancellation),
     )
-
-    fun phoneBattery(context: Context): PhoneBattery? {
-        val battery = context.getSystemService(BatteryManager::class.java)
-        val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        return level.takeIf { it in 0..100 }?.let { PhoneBattery(it, battery.isCharging) }
-    }
 
     @OptIn(ExperimentalMaterial3Api::class)
     fun render(
@@ -148,11 +125,6 @@ internal object AirPodsWidgets {
                     context, views, formatter, cell, battery?.level,
                     battery?.status == BatteryStatus.CHARGING || battery?.status == BatteryStatus.OPTIMIZED_CHARGING
                 )
-            }
-            val showPhone = type == WidgetType.BATTERY && state.includePhone
-            views.setViewVisibility(phoneCell.container, if (showPhone) View.VISIBLE else View.GONE)
-            if (showPhone) {
-                renderBattery(context, views, formatter, phoneCell, state.phone?.level, state.phone?.charging == true)
             }
         }
         if (type.hasControls) {
